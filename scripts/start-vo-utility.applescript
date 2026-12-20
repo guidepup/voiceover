@@ -3,5 +3,5 @@
 delay 1
 
 tell application "VoiceOver Utility"
-	activate
+  activate
 end tell

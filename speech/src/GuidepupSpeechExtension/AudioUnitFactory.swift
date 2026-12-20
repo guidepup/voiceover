@@ -1,5 +1,4 @@
 import AVFoundation
-import CoreAudioKit
 import Foundation
 
 public final class AudioUnitFactory: NSObject, AUAudioUnitFactory {
@@ -14,9 +13,7 @@ public final class AudioUnitFactory: NSObject, AUAudioUnitFactory {
             componentDescription: componentDescription,
             options: []
         )
-
         auAudioUnit = audioUnit
-
         return audioUnit
     }
 }

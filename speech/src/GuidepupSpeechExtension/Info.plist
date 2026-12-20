@@ -1,10 +1,15 @@
-
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>GuidepupAppGroup</key>
-	<string>$(TeamIdentifierPrefix)com.guidepup.speech</string>
+	<string>$(TeamIdentifierPrefix)dev.guidepup.speech</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>
@@ -13,11 +18,11 @@
 			<array>
 				<dict>
 					<key>description</key>
-					<string>Guidepup Speech Synthesizer</string>
+					<string>GuidepupSpeechExtension</string>
 					<key>manufacturer</key>
 					<string>GPUP</string>
 					<key>name</key>
-					<string>Guidepup: Speech</string>
+					<string>Guidepup: GuidepupSpeechExtension</string>
 					<key>sandboxSafe</key>
 					<true/>
 					<key>subtype</key>

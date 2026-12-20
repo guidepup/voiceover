@@ -1,14 +1,19 @@
 import AVFoundation
-import CoreAudioKit
 import Darwin
 import Foundation
 
-public final class GuidepupSpeechExtensionAudioUnit: AVSpeechSynthesisProviderAudioUnit {
+public final class GuidepupSpeechExtensionAudioUnit:
+    AVSpeechSynthesisProviderAudioUnit
+{
     private static let voiceIdentifier = "GuidepupSpeechExtension"
+    private static let ipcQueue = DispatchQueue(
+        label: "dev.guidepup.speech.ipc",
+        qos: .userInteractive
+    )
 
     private var outputBusArray: AUAudioUnitBusArray!
 
-    @objc override init(
+    @objc public override init(
         componentDescription: AudioComponentDescription,
         options: AudioComponentInstantiationOptions
     ) throws {
@@ -16,6 +21,7 @@ public final class GuidepupSpeechExtensionAudioUnit: AVSpeechSynthesisProviderAu
             standardFormatWithSampleRate: 22_050,
             channels: 1
         )!
+
         let outputBus = try AUAudioUnitBus(format: format)
 
         try super.init(
@@ -40,14 +46,33 @@ public final class GuidepupSpeechExtensionAudioUnit: AVSpeechSynthesisProviderAu
 
     public override var internalRenderBlock: AUInternalRenderBlock {
         { actionFlags, _, frameCount, _, outputAudioBufferList, _, _ in
-            let buffers = UnsafeMutableAudioBufferListPointer(outputAudioBufferList)
+            let buffers = UnsafeMutableAudioBufferListPointer(
+                outputAudioBufferList
+            )
+            let byteCount = Int(frameCount) * MemoryLayout<Float>.size
 
-            guard let data = buffers[0].mData?.assumingMemoryBound(to: Float.self) else {
+            guard !buffers.isEmpty else {
                 return kAudio_ParamError
             }
 
-            data.update(repeating: 0, count: Int(frameCount))
-            actionFlags.pointee = .offlineUnitRenderAction_Complete
+            for index in 0..<buffers.count {
+                guard
+                    let rawData = buffers[index].mData,
+                    Int(buffers[index].mDataByteSize) >= byteCount
+                else {
+                    return kAudio_ParamError
+                }
+
+                memset(rawData, 0, byteCount)
+                buffers[index].mDataByteSize = UInt32(byteCount)
+            }
+
+            let flags: AudioUnitRenderActionFlags = [
+                .offlineUnitRenderAction_Complete,
+                .unitRenderAction_OutputIsSilence,
+            ]
+
+            actionFlags.pointee |= flags.rawValue
 
             return noErr
         }
@@ -58,37 +83,51 @@ public final class GuidepupSpeechExtensionAudioUnit: AVSpeechSynthesisProviderAu
     ) {
         let ssml = speechRequest.ssmlRepresentation
 
-        let speech = AVSpeechUtterance(ssmlRepresentation: ssml)?.speechString
-            ?? (try? XMLDocument(data: Data(ssml.utf8), options: []))?.stringValue
-            ?? ssml.replacingOccurrences(
+        let candidates: [String?] = [
+            AVSpeechUtterance(ssmlRepresentation: ssml)?.speechString,
+            (try? XMLDocument(data: Data(ssml.utf8), options: []))?.stringValue,
+            ssml.replacingOccurrences(
                 of: "<[^>]+>",
                 with: "",
                 options: .regularExpression
-            )
+            ),
+        ]
 
-        guard !speech.isEmpty else {
+        guard
+            let speech =
+                candidates
+                .compactMap({
+                    $0?.trimmingCharacters(in: .whitespacesAndNewlines)
+                })
+                .first(where: { !$0.isEmpty })
+        else {
             return
         }
 
-        do {
-            try sendSpeech(speech)
-        } catch {
-            NSLog("GuidepupSpeech: %@", String(reflecting: error))
+        Self.ipcQueue.async {
+            do {
+                try Self.sendSpeech(speech)
+            } catch {
+                NSLog("GuidepupSpeech: %@", String(reflecting: error))
+            }
         }
     }
 
     public override var speechVoices: [AVSpeechSynthesisProviderVoice] {
-        [
-            AVSpeechSynthesisProviderVoice(
-                name: "GuidepupSpeechExtensionVoice",
-                identifier: Self.voiceIdentifier,
-                primaryLanguages: ["en-US"],
-                supportedLanguages: ["en-US"]
-            )
-        ]
+        get {
+            [
+                AVSpeechSynthesisProviderVoice(
+                    name: "GuidepupSpeechExtensionVoice",
+                    identifier: Self.voiceIdentifier,
+                    primaryLanguages: ["en-US"],
+                    supportedLanguages: ["en-US"]
+                )
+            ]
+        }
+        set {}
     }
 
-    private func sendSpeech(_ speech: String) throws {
+    private static func sendSpeech(_ speech: String) throws {
         let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
 
         guard descriptor >= 0 else {
@@ -99,13 +138,29 @@ public final class GuidepupSpeechExtensionAudioUnit: AVSpeechSynthesisProviderAu
 
         var noSigPipe: Int32 = 1
 
-        guard setsockopt(
-            descriptor,
-            SOL_SOCKET,
-            SO_NOSIGPIPE,
-            &noSigPipe,
-            socklen_t(MemoryLayout.size(ofValue: noSigPipe))
-        ) == 0 else {
+        guard
+            setsockopt(
+                descriptor,
+                SOL_SOCKET,
+                SO_NOSIGPIPE,
+                &noSigPipe,
+                socklen_t(MemoryLayout.size(ofValue: noSigPipe))
+            ) == 0
+        else {
+            throw posixError()
+        }
+
+        var sendTimeout = timeval(tv_sec: 1, tv_usec: 0)
+
+        guard
+            setsockopt(
+                descriptor,
+                SOL_SOCKET,
+                SO_SNDTIMEO,
+                &sendTimeout,
+                socklen_t(MemoryLayout.size(ofValue: sendTimeout))
+            ) == 0
+        else {
             throw posixError()
         }
 
@@ -113,6 +168,7 @@ public final class GuidepupSpeechExtensionAudioUnit: AVSpeechSynthesisProviderAu
             let groupID = Bundle.main.object(
                 forInfoDictionaryKey: "GuidepupAppGroup"
             ) as? String,
+            !groupID.isEmpty,
             let groupURL = FileManager.default.containerURL(
                 forSecurityApplicationGroupIdentifier: groupID
             )
@@ -124,6 +180,7 @@ public final class GuidepupSpeechExtensionAudioUnit: AVSpeechSynthesisProviderAu
         let pathBytes = path.utf8CString
 
         var address = sockaddr_un()
+        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
         address.sun_family = sa_family_t(AF_UNIX)
 
         try withUnsafeMutableBytes(of: &address.sun_path) { bytes in
@@ -177,7 +234,7 @@ public final class GuidepupSpeechExtensionAudioUnit: AVSpeechSynthesisProviderAu
         }
     }
 
-    private func posixError(_ code: Int32 = errno) -> NSError {
+    private static func posixError(_ code: Int32 = errno) -> NSError {
         NSError(domain: NSPOSIXErrorDomain, code: Int(code))
     }
 }

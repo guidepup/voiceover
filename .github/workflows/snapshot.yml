@@ -14,49 +14,15 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, macos-26, xcode-27]
+
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Create DMG
-        run: |
-          hdiutil create \
-            -size 256m \
-            -fs APFS \
-            -volname VoiceOverPreferences \
-            -ov \
-            VoiceOverPreferences.dmg
-
-      - name: Attach DMG
-        run: |
-          hdiutil attach VoiceOverPreferences.dmg
-
-      - name: Configure portable preferences
-        run: |
-          /usr/bin/osascript ./preferences/scripts/start-portable-preferences.applescript || true
-          mkdir -p artifacts || true
-          screencapture artifacts/finished.png || true
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        continue-on-error: true
-        with:
-          name: artifacts-${{ matrix.os }}
-          path: |
-            **/artifacts/**/*
-
-      - name: Copy snapshot
-        run: |
-          mkdir -p "./preferences/src/${{ matrix.os }}/VoiceOver/" || true
-          rsync -a \
-            /Volumes/VoiceOverPreferences/VoiceOver/ \
-            ./preferences/src/${{ matrix.os }}/VoiceOver/
-
-      - name: Cleanup
-        if: always()
-        run: |
-          hdiutil detach /Volumes/VoiceOverPreferences || true
-          rm -f VoiceOverPreferences.dmg || true
-          rm -rf artifacts || true
+      - name: Create portable preferences snapshot
+        env:
+          MATRIX_OS: ${{ matrix.os }}
+        run: bash ./scripts/snapshot-portable-preferences.sh "${MATRIX_OS}"
 
       - name: Commit and create PR
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4

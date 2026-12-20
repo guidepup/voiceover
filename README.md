@@ -1,32 +1,30 @@
 # Guidepup VoiceOver
 
-Portable VoiceOver preference bundles for use with [Guidepup](https://github.com/guidepup/guidepup).
+This repository builds and publishes two macOS components for [Guidepup](https://github.com/guidepup/guidepup): portable VoiceOver preferences and the Guidepup Speech app.
 
-This repository builds and publishes versioned VoiceOver preference bundles as DMG assets for each supported macOS release. These portable preferences allow Guidepup to run with a known, reproducible VoiceOver configuration without modifying a user's existing VoiceOver settings.
+## Components
 
-## Purpose
+### Portable VoiceOver preferences
 
-VoiceOver stores user preferences on disk and these preferences can vary significantly between machines. Differences in configuration can affect automation behaviour and test results.
+Versioned preference bundles provide a known, reproducible VoiceOver configuration for automation without modifying a user's existing settings. Each supported macOS release has its own DMG. The bundles are used by `@guidepup/setup` and `@guidepup/guidepup`.
 
-This repository provides:
+### Guidepup Speech
 
-- Versioned portable VoiceOver preference bundles.
-- One bundle per supported macOS major release.
-- GitHub Releases containing ready-to-use DMG assets.
-- Automated validation and publishing through GitHub Actions.
+The Guidepup Speech app contains an Audio Unit speech extension. It provides a speech output channel for VoiceOver automation, allowing Guidepup to receive spoken phrases.
 
 ## Releases
 
-Each GitHub Release publishes DMG assets for every supported macOS version, for example:
+Each GitHub Release publishes both components:
 
-- `guidepup-voiceover-preferences-macos-15.dmg`
-- `guidepup-voiceover-preferences-macos-26.dmg`
-- `guidepup-voiceover-preferences-xcode-27.dmg`
-
-These assets are consumed by `@guidepup/setup` and `@guidepup/guidepup` to provide a consistent VoiceOver environment during automation.
+| Asset                                         | Contents                                         |
+| --------------------------------------------- | ------------------------------------------------ |
+| `guidepup-voiceover-preferences-macos-15.dmg` | Portable preferences for macOS 15                |
+| `guidepup-voiceover-preferences-macos-26.dmg` | Portable preferences for macOS 26                |
+| `guidepup-voiceover-preferences-xcode-27.dmg` | Portable preferences for macOS 27                |
+| `guidepup-speech-macos.zip`                   | Guidepup Speech app and its Audio Unit extension |
 
 ## License
 
-The original content in this repository, including scripts, workflows, documentation, and Guidepup-specific VoiceOver preference configurations, is licensed under the [MIT License](./LICENSE).
+The original content in this repository, including scripts, workflows, documentation, VoiceOver preference configurations, and Guidepup Speech, is licensed under the [MIT License](./LICENSE).
 
 This repository does not distribute Apple's VoiceOver software.

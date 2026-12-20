@@ -6,7 +6,7 @@
 	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>$(TeamIdentifierPrefix)com.guidepup.speech</string>
+		<string>$(TeamIdentifierPrefix)dev.guidepup.speech</string>
 	</array>
 </dict>
 </plist>

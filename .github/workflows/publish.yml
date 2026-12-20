@@ -8,7 +8,7 @@ permissions:
   contents: write
 
 jobs:
-  publish:
+  publish-preferences:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -16,26 +16,41 @@ jobs:
         os: [macos-15, macos-26, xcode-27]
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Build
-        run: |
-          plutil -convert binary1 "./preferences/src/${{ matrix.os }}/VoiceOver/VoiceOver4.portable/default.plist"
-          plutil -convert binary1 "./preferences/src/${{ matrix.os }}/VoiceOver/VoiceOver4.portable/master.plist"
-
-          hdiutil create \
-            -fs APFS \
-            -volname guidepup-voiceover-preferences-${{ matrix.os }} \
-            -srcfolder "./preferences/src/${{ matrix.os }}" \
-            -format UDRW \
-            -ov \
-            guidepup-voiceover-preferences-${{ matrix.os }}.dmg
+      - name: Build preferences DMG
+        env:
+          MATRIX_OS: ${{ matrix.os }}
+        run: bash ./scripts/build-preferences.sh "${MATRIX_OS}"
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          MATRIX_OS: ${{ matrix.os }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           gh release upload \
-            "${{ github.event.release.tag_name }}" \
-            guidepup-voiceover-preferences-${{ matrix.os }}.dmg \
+            "${RELEASE_TAG}" \
+            "guidepup-voiceover-preferences-${MATRIX_OS}.dmg" \
+            --clobber
+
+  publish-speech:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build speech extension
+        run: bash ./scripts/build-speech.sh
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload \
+            "${RELEASE_TAG}" \
+            guidepup-speech-macos.zip \
             --clobber

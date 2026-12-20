@@ -16,161 +16,28 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, macos-26, xcode-27]
+    timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-      - run: npm install --global npm@12
 
-      - run: npx --min-release-age=0 --include=optional --allow-scripts=ffmpeg-static -y @guidepup/setup@0.30.0 setup --ci --macos-record
+      - name: Install npm 12
+        run: npm install --global npm@12
 
-      - name: Disable Splash
-        run: |
-          defaults write com.apple.VoiceOverTraining doNotShowSplashScreen -bool true || true
+      - name: Setup Guidepup test environment
+        run: npx --min-release-age=0 --include=optional --allow-scripts=ffmpeg-static -y @guidepup/setup@0.30.0 setup --ci --macos-record
 
-      - name: Set Default Greeting
-        run: |
-          defaults write com.apple.VoiceOver4/default loginGreeting -string "Default Greeting" || true
+      - name: Build speech app
+        run: bash ./scripts/build-speech.sh
 
-      - name: Determine VoiceOver Preferences Location
-        id: vo-path
-        shell: bash
-        run: |
-          PREFS_DIR="$HOME/Library/Group Containers/group.com.apple.VoiceOver/Library/Preferences"
-          echo "prefs_dir=$PREFS_DIR" >> "$GITHUB_OUTPUT"
-
-      - name: Start VoiceOver To Trigger Preferences Creation (If Needed)
-        run: |
-          PLIST="${{ steps.vo-path.outputs.prefs_dir }}/com.apple.VoiceOver4.local.plist"
-
-          if [[ ! -f "$PLIST" ]]; then
-            /System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOverStarter &
-
-            until [[ -f "$PLIST" ]]; do
-              sleep 0.5
-            done
-          fi
-
-          /usr/bin/osascript ./preferences/scripts/stop-vo.applescript || true
-
-      - name: Read com.apple.VoiceOver4.local.plist
-        run: |
-          plutil -convert xml1 -o - "${{ steps.vo-path.outputs.prefs_dir }}/com.apple.VoiceOver4.local.plist" || true
-
-      - name: Read Portable Identifier
-        id: portable
-        run: |
-          IDENTIFIER=$(
-            /usr/libexec/PlistBuddy \
-              -c "Print :identifier" \
-              "./preferences/src/${{ matrix.os }}/VoiceOver/VoiceOver4.portable/voidentifier"
-          )
-          echo "identifier=$IDENTIFIER" >> "$GITHUB_OUTPUT"
-
-      - name: Restart cfprefsd
-        run: |
-          killall cfprefsd || true
-
-      - name: Trust Portable Preferences
+      - name: Run VoiceOver integration test
         env:
-          IDENTIFIER: ${{ steps.portable.outputs.identifier }}
-        run: |
-          PLIST="${{ steps.vo-path.outputs.prefs_dir }}/com.apple.VoiceOver4.local.plist"
-
-          /usr/libexec/PlistBuddy -c "Print :SCRCUserDefaultsAlwaysUsePortableIDs" "$PLIST" >/dev/null 2>&1 || {
-            /usr/libexec/PlistBuddy -c "Add :SCRCUserDefaultsAlwaysUsePortableIDs array" "$PLIST"
-          }
-
-          if ! /usr/libexec/PlistBuddy -c "Print :SCRCUserDefaultsAlwaysUsePortableIDs" "$PLIST" | grep -Fxq "$IDENTIFIER"; then
-            INDEX=$(
-              /usr/libexec/PlistBuddy -c "Print :SCRCUserDefaultsAlwaysUsePortableIDs" "$PLIST" |
-              tail -n +2 |
-              wc -l |
-              tr -d ' '
-            )
-
-            /usr/libexec/PlistBuddy -c "Add :SCRCUserDefaultsAlwaysUsePortableIDs:$INDEX string $IDENTIFIER" "$PLIST"
-          fi
-
-          plutil -convert xml1 -o - "$PLIST" || true
-
-      - name: Restart cfprefsd
-        run: |
-          killall cfprefsd || true
-
-      - name: Create Portable Preferences Symlinks
-        run: |
-          VO_PORTABLE="/Volumes/GuidepupVoiceOverPreferences/VoiceOver/VoiceOver4.portable"
-          PREFS_DIR="${{ steps.vo-path.outputs.prefs_dir }}"
-
-          ln -sf "$VO_PORTABLE" "$PREFS_DIR/com.apple.VoiceOver4.portable.scrd"
-          ln -sf "$VO_PORTABLE" "$PREFS_DIR/com.apple.VoiceOver4.portable.scrd.vou"
-          ln -sf "$VO_PORTABLE" "$PREFS_DIR/com.apple.VoiceOver4.portable.scro"
-          ln -sf "$VO_PORTABLE" "$PREFS_DIR/com.apple.VoiceOver4.portable.scui"
-
-      - name: Restart cfprefsd
-        run: |
-          killall cfprefsd || true
-
-      - name: Create Volume
-        run: |
-          plutil -convert binary1 "./preferences/src/${{ matrix.os }}/VoiceOver/VoiceOver4.portable/default.plist"
-          plutil -convert binary1 "./preferences/src/${{ matrix.os }}/VoiceOver/VoiceOver4.portable/master.plist"
-
-          hdiutil create \
-            -fs APFS \
-            -volname GuidepupVoiceOverPreferences \
-            -srcfolder "./preferences/src/${{ matrix.os }}" \
-            -format UDRW \
-            -ov \
-            GuidepupVoiceOverPreferences.dmg
-
-          hdiutil attach \
-            GuidepupVoiceOverPreferences.dmg \
-            -mountpoint /Volumes/GuidepupVoiceOverPreferences
-
-          ls -R /Volumes/GuidepupVoiceOverPreferences
-
-      - name: Open & Close VoiceOver Utility
-        run: |
-          mkdir -p artifacts || true
-          /usr/bin/osascript ./preferences/scripts/start-vo-utility.applescript || true
-          sleep 5
-          screencapture artifacts/vo-utility-end.png || true
-          /usr/bin/osascript ./preferences/scripts/stop-vo-utility.applescript || true
-          sleep 1
-
-      - name: Launch & Verify VoiceOver Welcome Greeting
-        run: |
-          mkdir -p artifacts || true
-
-          /System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOverStarter &
-
-          for i in {1..20}; do
-            echo "Attempt: $i"
-            ACTUAL=$(/usr/bin/osascript ./preferences/scripts/vo-return-last-phrase.applescript 2>/dev/null || true)
-            echo "Spoken Phrase: $ACTUAL"
-            screencapture artifacts/vo-$i.png || true
-            sleep 0.1
-          done
-
-          /usr/bin/osascript ./preferences/scripts/stop-vo.applescript || true
-          sleep 1
-
-      - name: Cleanup
-        if: always()
-        run: |
-          hdiutil detach /Volumes/GuidepupVoiceOverPreferences || true
-          rm -f GuidepupVoiceOverPreferences.dmg || true
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        continue-on-error: true
-        with:
-          name: artifacts-${{ matrix.os }}
-          path: |
-            **/artifacts/**/*
+          MATRIX_OS: ${{ matrix.os }}
+        run: bash ./scripts/test-voiceover.sh "${MATRIX_OS}"

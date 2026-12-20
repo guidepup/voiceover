@@ -16,70 +16,13 @@ jobs:
         os: [xcode-27]
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Open VoiceOver Utility
-        run: |
-          open -a "VoiceOver Utility"
-          sleep 10
-
-      - name: Export VoiceOver preferences
-        run: |
-          osascript <<'APPLESCRIPT'
-          tell application "System Events"
-            tell process "VoiceOver Utility"
-              set frontmost to true
-              keystroke "e" using {shift down, command down}
-            end tell
-          end tell
-          APPLESCRIPT
-
-          sleep 10
-
-      - name: Screenshot export dialog
-        run: |
-          mkdir -p artifacts
-          screencapture -x artifacts/export-dialog.png || true
-
-      - name: Configure export location and save
-        run: |
-          osascript <<'APPLESCRIPT'
-          tell application "System Events"
-            keystroke return
-          end tell
-          APPLESCRIPT
-
-          sleep 10
-
-      - name: Screenshot after save
-        run: |
-          screencapture -x artifacts/after-save.png || true
-
-      - name: Log exported preferences
-        run: |
-          ls -laR "$HOME/Documents"
-
-      - name: Copy snapshot
-        run: |
-          mkdir -p "./preferences/src/${{ matrix.os }}/VoiceOver"
-
-          rsync -a \
-            "$HOME/Documents/VoiceOver Archive.voprefs" \
-            "./preferences/src/${{ matrix.os }}/VoiceOver/"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        continue-on-error: true
-        with:
-          name: artifacts-${{ matrix.os }}
-          path: |
-            **/artifacts/**/*
-
-      - name: Cleanup
-        if: always()
-        run: |
-          rm -rf "$HOME/Documents/VoiceOver Archive" || true
-          rm -rf artifacts || true
+      - name: Export VoiceOver preferences snapshot
+        env:
+          MATRIX_OS: ${{ matrix.os }}
+        run: bash ./scripts/snapshot-export-preferences.sh "${MATRIX_OS}"
 
       - name: Commit and create PR
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
