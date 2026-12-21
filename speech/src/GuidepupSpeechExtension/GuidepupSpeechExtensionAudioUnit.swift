@@ -81,25 +81,10 @@ public final class GuidepupSpeechExtensionAudioUnit:
     public override func synthesizeSpeechRequest(
         _ speechRequest: AVSpeechSynthesisProviderRequest
     ) {
-        let ssml = speechRequest.ssmlRepresentation
-
-        let candidates: [String?] = [
-            AVSpeechUtterance(ssmlRepresentation: ssml)?.speechString,
-            (try? XMLDocument(data: Data(ssml.utf8), options: []))?.stringValue,
-            ssml.replacingOccurrences(
-                of: "<[^>]+>",
-                with: "",
-                options: .regularExpression
-            ),
-        ]
-
         guard
-            let speech =
-                candidates
-                .compactMap({
-                    $0?.trimmingCharacters(in: .whitespacesAndNewlines)
-                })
-                .first(where: { !$0.isEmpty })
+            let speech = Self.extractSpeech(
+                from: speechRequest.ssmlRepresentation
+            )
         else {
             return
         }
@@ -107,6 +92,12 @@ public final class GuidepupSpeechExtensionAudioUnit:
         Self.ipcQueue.async {
             do {
                 try Self.sendSpeech(speech)
+            } catch let error as NSError
+                where error.domain == NSPOSIXErrorDomain
+                && (error.code == Int(ENOENT)
+                    || error.code == Int(ECONNREFUSED))
+            {
+                // No speech server is currently listening.
             } catch {
                 NSLog("GuidepupSpeech: %@", String(reflecting: error))
             }
@@ -125,6 +116,41 @@ public final class GuidepupSpeechExtensionAudioUnit:
             ]
         }
         set {}
+    }
+
+    private static func extractSpeech(from ssml: String) -> String? {
+        if let text = trimmedNonEmpty(
+            AVSpeechUtterance(ssmlRepresentation: ssml)?.speechString
+        ) {
+            return text
+        }
+
+        if let text = trimmedNonEmpty(
+            (try? XMLDocument(data: Data(ssml.utf8), options: []))?.stringValue
+        ) {
+            return text
+        }
+
+        return trimmedNonEmpty(
+            ssml.replacingOccurrences(
+                of: "<[^>]+>",
+                with: "",
+                options: .regularExpression
+            )
+        )
+    }
+
+    private static func trimmedNonEmpty(_ string: String?) -> String? {
+        guard
+            let trimmed = string?.trimmingCharacters(
+                in: .whitespacesAndNewlines
+            ),
+            !trimmed.isEmpty
+        else {
+            return nil
+        }
+
+        return trimmed
     }
 
     private static func sendSpeech(_ speech: String) throws {
@@ -195,13 +221,15 @@ public final class GuidepupSpeechExtensionAudioUnit:
 
         let addressLength = socklen_t(MemoryLayout.size(ofValue: address))
 
-        let result = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                connect(descriptor, $0, addressLength)
+        while true {
+            let result = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    connect(descriptor, $0, addressLength)
+                }
             }
-        }
 
-        guard result == 0 else {
+            if result == 0 { break }
+            if errno == EINTR { continue }
             throw posixError()
         }
 
@@ -226,7 +254,7 @@ public final class GuidepupSpeechExtensionAudioUnit:
                 }
 
                 guard written > 0 else {
-                    throw posixError()
+                    throw posixError(written == 0 ? EPIPE : errno)
                 }
 
                 offset += written

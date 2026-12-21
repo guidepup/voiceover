@@ -4,6 +4,7 @@ import Foundation
 import SwiftUI
 
 let args = Set(CommandLine.arguments.dropFirst())
+var activeServer: SpeechSocketServer?
 
 if args.contains("--register") {
     AVSpeechSynthesisProviderVoice.updateSpeechVoices()
@@ -15,10 +16,10 @@ if args.contains("--register") {
 
     exit(EXIT_SUCCESS)
 } else if args.contains("--listen") {
-    Darwin.signal(SIGPIPE, SIG_IGN)
-
     do {
         let server = try SpeechSocketServer()
+
+        activeServer = server
 
         try server.start()
 

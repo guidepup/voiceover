@@ -13,7 +13,9 @@ public final class AudioUnitFactory: NSObject, AUAudioUnitFactory {
             componentDescription: componentDescription,
             options: []
         )
+
         auAudioUnit = audioUnit
+
         return audioUnit
     }
 }

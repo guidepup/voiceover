@@ -41,6 +41,8 @@ final class SpeechSocketServer {
     }
 
     func start() throws {
+        Darwin.signal(SIGPIPE, SIG_IGN)
+
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
 
         guard fd >= 0 else {
@@ -48,9 +50,13 @@ final class SpeechSocketServer {
         }
 
         var didStart = false
+        var didBind = false
 
         defer {
             if !didStart {
+                if didBind {
+                    Darwin.unlink(socketPath)
+                }
                 Darwin.close(fd)
             }
         }
@@ -91,21 +97,25 @@ final class SpeechSocketServer {
             throw Self.posixError()
         }
 
+        didBind = true
         Darwin.chmod(socketPath, 0o600)
 
         guard Darwin.listen(fd, 128) == 0 else {
             throw Self.posixError()
         }
 
-        self.serverFD = fd
+        guard Self.emit(OutputEvent(type: "ready", text: nil)) else {
+            Darwin.unlink(socketPath)
+            Darwin.close(fd)
+            exit(EXIT_SUCCESS)
+        }
 
         didStart = true
 
-        installLifecycleHandlers()
-        installAcceptSource(fd: fd)
-
-        if !Self.emit(OutputEvent(type: "ready", text: nil)) {
-            shutdown(exitCode: EXIT_SUCCESS)
+        queue.sync {
+            self.serverFD = fd
+            self.installLifecycleHandlers()
+            self.installAcceptSource(fd: fd)
         }
     }
 
@@ -155,8 +165,11 @@ final class SpeechSocketServer {
             }
 
             source.resume()
-
             self.parentSource = source
+
+            if getppid() != parentPID {
+                shutdown(exitCode: EXIT_SUCCESS)
+            }
         }
     }
 
@@ -267,6 +280,10 @@ final class SpeechSocketServer {
 
                 if written < 0 {
                     if errno == EINTR { continue }
+                    return false
+                }
+
+                guard written > 0 else {
                     return false
                 }
 
