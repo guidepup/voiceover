@@ -50,13 +50,9 @@ final class SpeechSocketServer {
         }
 
         var didStart = false
-        var didBind = false
 
         defer {
             if !didStart {
-                if didBind {
-                    Darwin.unlink(socketPath)
-                }
                 Darwin.close(fd)
             }
         }
@@ -97,7 +93,6 @@ final class SpeechSocketServer {
             throw Self.posixError()
         }
 
-        didBind = true
         Darwin.chmod(socketPath, 0o600)
 
         guard Darwin.listen(fd, 128) == 0 else {
@@ -105,7 +100,6 @@ final class SpeechSocketServer {
         }
 
         guard Self.emit(OutputEvent(type: "ready", text: nil)) else {
-            Darwin.unlink(socketPath)
             Darwin.close(fd)
             exit(EXIT_SUCCESS)
         }
@@ -253,8 +247,8 @@ final class SpeechSocketServer {
             serverFD = -1
         }
 
-        Darwin.unlink(socketPath)
-
+        // Leave the socket file, a newer listener may have replaced it.
+        // start() clears any stale one.
         exit(exitCode)
     }
 
