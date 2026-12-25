@@ -27,7 +27,10 @@ readonly SPEECH_VOICE_NAME="GuidepupSpeechExtensionVoice"
 readonly EXPECTED_SAY_PROBE="macOS speech extension synthesis probe"
 readonly SPEAK_SELECTION_DOMAIN="com.apple.SpeakSelection"
 readonly SPEAK_SELECTION_KEY="VoiceOverDefaultVoiceSelections"
+readonly LANGUAGE_DETECTION_DOMAIN="com.apple.VoiceOverTouch"
+readonly LANGUAGE_DETECTION_KEY="VoiceOverLanguageDetectionEnabled"
 readonly EXPECTED_GREETING="Welcome to Guidepup."
+readonly EXPECTED_NON_ENGLISH="おはようございます"
 readonly PREFS_CONTAINER="${HOME}/Library/Group Containers/group.com.apple.VoiceOver"
 readonly PREFS_LIBRARY="${PREFS_CONTAINER}/Library"
 readonly PREFS_DIR="${PREFS_LIBRARY}/Preferences"
@@ -68,6 +71,7 @@ SOCKET_DIR_CREATED=0
 LOCAL_PLIST_MODIFIED=0
 DEFAULTS_MODIFIED=0
 SPEAK_SELECTION_MODIFIED=0
+LANGUAGE_DETECTION_MODIFIED=0
 CLEANUP_FAILED=0
 PREFS_CONTAINER_WAS_PRESENT=0
 PREFS_LIBRARY_WAS_PRESENT=0
@@ -299,9 +303,18 @@ cleanup() {
       "${TEST_DIR}/speak-selection"
   fi
 
+  if [[ "${LANGUAGE_DETECTION_MODIFIED}" -eq 1 ]]; then
+    cleanup_command "restore VoiceOver language detection" restore_default \
+      "${LANGUAGE_DETECTION_DOMAIN}" \
+      "${LANGUAGE_DETECTION_KEY}" \
+      "${TEST_DIR}/language-detection" \
+      "${TEST_DIR}/language-detection"
+  fi
+
   if [[ "${LOCAL_PLIST_MODIFIED}" -eq 1 ||
     "${DEFAULTS_MODIFIED}" -eq 1 ||
-    "${SPEAK_SELECTION_MODIFIED}" -eq 1 ]]; then
+    "${SPEAK_SELECTION_MODIFIED}" -eq 1 ||
+    "${LANGUAGE_DETECTION_MODIFIED}" -eq 1 ]]; then
     cleanup_command "reload restored preferences" restart_cfprefsd
   fi
 
@@ -385,6 +398,11 @@ capture_default \
   "${SPEAK_SELECTION_DOMAIN}" \
   "${SPEAK_SELECTION_KEY}" \
   "${TEST_DIR}/speak-selection"
+
+capture_default \
+  "${LANGUAGE_DETECTION_DOMAIN}" \
+  "${LANGUAGE_DETECTION_KEY}" \
+  "${TEST_DIR}/language-detection"
 
 SPLASH_DEFAULT_CAPTURED=1
 if [[ -f "${TEST_DIR}/doNotShowSplashScreen" ]]; then
@@ -548,6 +566,11 @@ defaults write \
   "${SPEAK_SELECTION_KEY}" \
   "$(build_speak_selection_preference)"
 
+# Otherwise VoiceOver reads other languages with Apple's voices, which never
+# reach the speech stream
+LANGUAGE_DETECTION_MODIFIED=1
+defaults write "${LANGUAGE_DETECTION_DOMAIN}" "${LANGUAGE_DETECTION_KEY}" -bool false
+
 echo "Validating Guidepup Speech Audio Unit"
 auval -v ausp gpsp GPUP
 
@@ -708,3 +731,22 @@ if ! stream_has_speech "${EXPECTED_GREETING}"; then
 fi
 
 echo "Portable greeting was received through the Guidepup Speech extension"
+
+echo "Checking other languages reach the speech stream"
+/usr/bin/osascript -e "tell application \"VoiceOver\" to output \"${EXPECTED_NON_ENGLISH}\""
+
+for attempt in {1..50}; do
+  if stream_has_speech "${EXPECTED_NON_ENGLISH}"; then
+    break
+  fi
+
+  sleep 0.1
+done
+
+if ! stream_has_speech "${EXPECTED_NON_ENGLISH}"; then
+  echo "Non-English speech was not received through the Guidepup Speech extension" >&2
+  dump_listener_logs
+  exit 1
+fi
+
+echo "Non-English speech was received through the Guidepup Speech extension"
