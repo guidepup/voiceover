@@ -120,7 +120,9 @@ public final class GuidepupSpeechExtensionAudioUnit:
 
     private static func extractSpeech(from ssml: String) -> String? {
         if let text = trimmedNonEmpty(
-            AVSpeechUtterance(ssmlRepresentation: ssml)?.speechString
+            AVSpeechUtterance(
+                ssmlRepresentation: normalizeForSpeechString(ssml)
+            )?.speechString
         ) {
             return text
         }
@@ -137,6 +139,17 @@ public final class GuidepupSpeechExtensionAudioUnit:
                 with: "",
                 options: .regularExpression
             )
+        )
+    }
+
+    // speechString turns breaks into spaces, so "Control<break/>-Option" would
+    // become "Control -Option", and it drops the text inside <phoneme>. Breaks
+    // next to another tag stay, as they separate phrases and spelled out letters.
+    private static func normalizeForSpeechString(_ ssml: String) -> String {
+        ssml.replacingOccurrences(
+            of: "</?phoneme[^>]*>|(?<=[^>])<break[^>]*>(?=[^<])",
+            with: "",
+            options: .regularExpression
         )
     }
 
