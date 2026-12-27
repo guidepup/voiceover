@@ -51,6 +51,7 @@ TEST_DEFAULTS="${TEST_PREFERENCES}/VoiceOver/VoiceOver4.portable"
 DMG_PATH="${TEST_DIR}/GuidepupVoiceOverPreferences.dmg"
 VOLUME_MOUNT="${TEST_DIR}/mounted-preferences"
 STREAM_LOG="${TEST_DIR}/speech-stream.log"
+PREVIOUS_STREAM_LOG="${TEST_DIR}/previous-speech-stream.log"
 LISTENER_ERR_LOG="${TEST_DIR}/speech-listener.err"
 APP_GROUP=""
 HOST_APP_GROUP=""
@@ -63,7 +64,6 @@ APP_REGISTERED=0
 PLUGIN_ELECTION_CHANGED=0
 PORTABLE_LINKS_CREATED=0
 SOCKET_CREATED=0
-SOCKET_LISTENER_READY=0
 SOCKET_DIR_CREATED=0
 LOCAL_PLIST_MODIFIED=0
 DEFAULTS_MODIFIED=0
@@ -85,6 +85,27 @@ stream_has_speech() {
   [[ -f "${STREAM_LOG}" ]] || return 1
 
   grep -F '"type":"speech"' "${STREAM_LOG}" 2>/dev/null | grep -Fq "${expected}"
+}
+
+wait_for_listener() {
+  local pid="${1}"
+  local log="${2}"
+  local attempt
+
+  for attempt in {1..50}; do
+    kill -0 "${pid}" 2>/dev/null || break
+
+    if [[ -f "${log}" ]] && grep -Fq '"type":"ready"' "${log}"; then
+      return 0
+    fi
+
+    sleep 0.1
+  done
+
+  echo "Speech stream listener did not become ready at ${SOCKET_PATH}" >&2
+  dump_listener_logs
+
+  return 1
 }
 
 dump_listener_logs() {
@@ -645,27 +666,17 @@ if [[ ! -d "${SOCKET_DIR}" ]]; then
 fi
 
 SOCKET_CREATED=1
-"${BUILD_BINARY}" --listen >"${STREAM_LOG}" 2>"${LISTENER_ERR_LOG}" &
+"${BUILD_BINARY}" --listen >"${PREVIOUS_STREAM_LOG}" 2>>"${LISTENER_ERR_LOG}" &
+PREVIOUS_LISTENER_PID=$!
+wait_for_listener "${PREVIOUS_LISTENER_PID}" "${PREVIOUS_STREAM_LOG}"
+
+"${BUILD_BINARY}" --listen >"${STREAM_LOG}" 2>>"${LISTENER_ERR_LOG}" &
 LISTENER_PID=$!
+wait_for_listener "${LISTENER_PID}" "${STREAM_LOG}"
 
-for attempt in {1..50}; do
-  if ! kill -0 "${LISTENER_PID}" 2>/dev/null; then
-    break
-  fi
-
-  if [[ -f "${STREAM_LOG}" ]] && grep -Fq '"type":"ready"' "${STREAM_LOG}"; then
-    SOCKET_LISTENER_READY=1
-    break
-  fi
-
-  sleep 0.1
-done
-
-if [[ "${SOCKET_LISTENER_READY}" -eq 0 ]]; then
-  echo "Speech stream listener did not become ready at ${SOCKET_PATH}" >&2
-  dump_listener_logs
-  exit 1
-fi
+# The new listener should keep receiving speech once the previous one exits
+kill "${PREVIOUS_LISTENER_PID}"
+wait "${PREVIOUS_LISTENER_PID}"
 
 echo "Probing Guidepup speech voice"
 say -v "${SPEECH_VOICE_NAME}" "${EXPECTED_SAY_PROBE}"
